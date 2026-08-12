@@ -1,0 +1,12 @@
+[package]
+name = "decvz-cli"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "decvz"
+path = "src/main.rs"
+
+[dependencies]
+libdecvz = { path = "../core", version = "0.1.0", features = ["filesystem"] }
