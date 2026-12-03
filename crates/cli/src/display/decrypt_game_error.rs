@@ -44,6 +44,17 @@ impl fmt::Display for DecryptGameErrorDisplay<'_> {
                     write!(f, "failed to scan: {source}")
                 }
             },
+            DecryptGameError::DuplicateDestination {
+                destination,
+                first_source,
+                second_source,
+            } => write!(
+                f,
+                "multiple encrypted files map to {}: {} and {}",
+                destination.display(),
+                first_source.display(),
+                second_source.display()
+            ),
             DecryptGameError::ReadEncryptedFile { path, source } => {
                 write!(
                     f,
