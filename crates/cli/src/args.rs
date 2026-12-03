@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf};
+use std::{ffi::OsString, path::PathBuf};
 
 pub enum Args {
     Decrypt { game_dir: PathBuf },
@@ -7,27 +7,36 @@ pub enum Args {
 }
 
 impl Args {
-    pub fn parse(mut args: env::Args) -> Result<Self, String> {
-        args.next();
+    pub fn parse<I>(args: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = OsString>,
+    {
+        let mut iter = args.into_iter().skip(1);
 
-        match args.next() {
-            Some(arg) if arg == "-h" || arg == "--help" => Ok(Self::Help),
-            Some(arg) if arg == "-V" || arg == "--version" => Ok(Self::Version),
-            Some(arg) => {
-                if let Some(extra) = args.next() {
-                    return Err(format!("unexpected argument: {extra}"));
-                }
+        let Some(first) = iter.next() else {
+            return Err("Usage: decvz [OPTIONS] <game_dir>".to_owned());
+        };
 
-                Ok(Self::Decrypt {
-                    game_dir: PathBuf::from(arg),
-                })
-            }
-            None => Err("Usage: decvz [OPTIONS] <game_dir>".to_owned()),
+        if first == "-h" || first == "--help" {
+            return Ok(Self::Help);
         }
-    }
-}
+        if first == "-V" || first == "--version" {
+            return Ok(Self::Version);
+        }
 
-impl Args {
+        if let Some(flag) = first.to_str().filter(|s| s.starts_with('-')) {
+            return Err(format!("unknown option: {flag}"));
+        }
+
+        if let Some(extra) = iter.next() {
+            return Err(format!("unexpected argument: {}", extra.to_string_lossy()));
+        }
+
+        Ok(Self::Decrypt {
+            game_dir: PathBuf::from(first),
+        })
+    }
+
     pub fn print_help() {
         println!(
             "Usage: decvz [OPTIONS] <game_dir>
