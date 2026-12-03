@@ -9,10 +9,10 @@ use libdecvz::{
     ParseEncryptionKeyError, ParseSystemJsonError, SystemJson, decrypt_game,
 };
 
-static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+const SAMPLE_KEY_HEX: &str = "00112233445566778899aabbccddeeff";
+const HEADER: &[u8; 16] = b"RPGMV\0\0\0\0\x03\x01\0\0\0\0\0";
 
-const SAMPLE_KEY_HEX: &str = "d41d8cd98f00b204e9800998ecf8427e";
-const RPGMV_HEADER: &[u8; 16] = b"RPGMV\0\0\0\0\x03\x01\0\0\0\0\0";
+static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct TempDir(PathBuf);
 
@@ -20,11 +20,12 @@ impl TempDir {
     fn new(prefix: &str) -> Self {
         let id = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "libdecvz-test-{prefix}-{}-{id}",
+            "libdecvz-test-{}-{}-{id}",
+            prefix,
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("create temp test dir");
+        fs::create_dir_all(&dir).expect("create temp dir");
         Self(dir)
     }
 
@@ -39,143 +40,148 @@ impl Drop for TempDir {
     }
 }
 
-fn encrypt_payload(plain: &[u8], key: &EncryptionKey) -> Vec<u8> {
-    let mut out = Vec::with_capacity(RPGMV_HEADER.len() + plain.len());
-    out.extend_from_slice(RPGMV_HEADER);
+fn encrypt_bytes(plain: &[u8], key: &EncryptionKey) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEADER.len() + plain.len());
+    out.extend_from_slice(HEADER);
     out.extend_from_slice(plain);
-
-    for (byte, mask) in out[RPGMV_HEADER.len()..].iter_mut().zip(key.iter()) {
+    for (byte, mask) in out[HEADER.len()..].iter_mut().zip(key.iter()) {
         *byte ^= mask;
     }
     out
 }
 
 #[test]
-fn encryption_key_valid_and_invalid_cases() {
+fn parse_encryption_key_valid_and_invalid() {
     let key: EncryptionKey = SAMPLE_KEY_HEX.parse().expect("valid 32-char hex key");
-    assert_eq!(key.as_bytes().len(), 16);
+    assert_eq!(key.as_bytes()[0], 0x00);
+    assert_eq!(key.as_bytes()[15], 0xff);
 
+    let short_err = "0011".parse::<EncryptionKey>().unwrap_err();
+    assert!(matches!(short_err, ParseEncryptionKeyError::InvalidLength));
+
+    let long_err = "00112233445566778899aabbccddeeff00"
+        .parse::<EncryptionKey>()
+        .unwrap_err();
+    assert!(matches!(long_err, ParseEncryptionKeyError::InvalidLength));
+
+    let bad_char_err = "00112233445566778899aabbccddeezz"
+        .parse::<EncryptionKey>()
+        .unwrap_err();
     assert!(matches!(
-        "1234".parse::<EncryptionKey>(),
-        Err(ParseEncryptionKeyError::InvalidLength)
-    ));
-    assert!(matches!(
-        "d41d8cd98f00b204e9800998ecf8427".parse::<EncryptionKey>(),
-        Err(ParseEncryptionKeyError::InvalidLength)
-    ));
-    assert!(matches!(
-        "z41d8cd98f00b204e9800998ecf8427e".parse::<EncryptionKey>(),
-        Err(ParseEncryptionKeyError::InvalidCharacter { c: 'z', index: 0 })
+        bad_char_err,
+        ParseEncryptionKeyError::InvalidCharacter { c: 'z', index: 30 }
     ));
 }
 
 #[test]
-fn encrypted_round_trip_and_invalid_header() {
+fn encrypted_roundtrip_and_invalid_header() {
     let key: EncryptionKey = SAMPLE_KEY_HEX.parse().unwrap();
-    let original = b"\x89PNG\r\n\x1a\nfake-png-body-longer-than-16-bytes";
+    let original = b"PNG_FAKE_PAYLOAD_WITH_MORE_THAN_16_BYTES_TO_VERIFY_TAIL";
+    let cipher = encrypt_bytes(original, &key);
 
-    let cipher_bytes = encrypt_payload(original, &key);
-    let encrypted = Encrypted::new(cipher_bytes).expect("valid RPGMV header");
+    let encrypted = Encrypted::new(cipher).expect("valid RPGMV header");
     let view = encrypted.into_decrypted_view(&key);
-
     assert_eq!(view.as_bytes(), original);
     assert_eq!(&*view, original);
     assert_eq!(view.into_vec(), original);
 
-    let bad = Encrypted::new(b"NOT_RPGMV_HEADER_DATA".to_vec());
+    let bad = Encrypted::new(b"NOT_RPGMV_HEADER_1234567890".to_vec()).unwrap_err();
     assert!(matches!(
         bad,
-        Err(InvalidEncryptedBytesError::InvalidEncryptionHeader)
+        InvalidEncryptedBytesError::InvalidEncryptionHeader
     ));
 }
 
 #[test]
-fn system_json_handles_bom_and_unencrypted_flags() {
+fn system_json_parses_bom_and_marks_unencrypted() {
     let raw_with_bom = format!(
-        "\u{{feff}}{{\"encryptionKey\": \"{SAMPLE_KEY_HEX}\", \"hasEncryptedAudio\": true, \"hasEncryptedImages\": true}}"
+        "\u{feff}{{\"encryptionKey\": \"{SAMPLE_KEY_HEX}\", \"hasEncryptedAudio\": true, \"hasEncryptedImages\": true, \"gameTitle\": \"Test\"}}"
     );
 
     let mut sys: SystemJson = raw_with_bom.parse().expect("parse System.json with BOM");
-    assert_eq!(sys.encryption_key().as_bytes().len(), 16);
+    assert_eq!(
+        sys.encryption_key(),
+        &SAMPLE_KEY_HEX.parse::<EncryptionKey>().unwrap()
+    );
 
     sys.mark_as_unencrypted();
     let serialized = sys.to_string();
     assert!(serialized.contains("\"hasEncryptedAudio\":false"));
     assert!(serialized.contains("\"hasEncryptedImages\":false"));
+    assert!(serialized.contains("\"gameTitle\":\"Test\""));
 
+    let missing_key = "{}".parse::<SystemJson>().unwrap_err();
     assert!(matches!(
-        "[]".parse::<SystemJson>(),
-        Err(ParseSystemJsonError::NotAnObject)
+        missing_key,
+        ParseSystemJsonError::EncryptionKeyNotExists
     ));
-    assert!(matches!(
-        "{}".parse::<SystemJson>(),
-        Err(ParseSystemJsonError::EncryptionKeyNotExists)
-    ));
-    assert!(matches!(
-        "{\"encryptionKey\": 123}".parse::<SystemJson>(),
-        Err(ParseSystemJsonError::EncryptionKeyIsNotAString)
-    ));
+
+    let not_obj = "[]".parse::<SystemJson>().unwrap_err();
+    assert!(matches!(not_obj, ParseSystemJsonError::NotAnObject));
 }
 
 #[test]
-fn decrypt_game_end_to_end_mv_and_mz() {
-    let key: EncryptionKey = SAMPLE_KEY_HEX.parse().unwrap();
-    let plain_png = b"\x89PNG\r\n\x1a\nhello-world-image-bytes";
-    let plain_ogg = b"OggS\x00\x02hello-world-audio-bytes";
-
-    // RPG Maker MZ layout (data/System.json, .png_, .ogg_)
-    let mz_dir = TempDir::new("mz");
-    let data_dir = mz_dir.path().join("data");
-    let img_dir = mz_dir.path().join("img");
-    let audio_dir = mz_dir.path().join("audio");
-    fs::create_dir_all(&data_dir).unwrap();
-    fs::create_dir_all(&img_dir).unwrap();
-    fs::create_dir_all(&audio_dir).unwrap();
+fn decrypt_game_mv_directory_end_to_end() {
+    let temp = TempDir::new("mv-game");
+    let www = temp.path().join("www");
+    let data = www.join("data");
+    let img = www.join("img").join("pictures");
+    let audio = www.join("audio").join("bgm");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&img).unwrap();
+    fs::create_dir_all(&audio).unwrap();
 
     fs::write(
-        data_dir.join("System.json"),
+        data.join("System.json"),
         format!(
-            "{{\"encryptionKey\": \"{SAMPLE_KEY_HEX}\", \"hasEncryptedAudio\": true, \"hasEncryptedImages\": true}}"
+            "{{\"encryptionKey\":\"{SAMPLE_KEY_HEX}\",\"hasEncryptedAudio\":true,\"hasEncryptedImages\":true}}"
         ),
     )
     .unwrap();
 
-    let enc_png = img_dir.join("Actor1.PNG_"); // also tests uppercase extension
-    let enc_ogg = audio_dir.join("Theme.ogg_");
-    fs::write(&enc_png, encrypt_payload(plain_png, &key)).unwrap();
-    fs::write(&enc_ogg, encrypt_payload(plain_ogg, &key)).unwrap();
+    let key: EncryptionKey = SAMPLE_KEY_HEX.parse().unwrap();
+    let png_plain = b"\x89PNG\r\n\x1a\nfake_png_content_123456";
+    let ogg_plain = b"OggS\x00\x02fake_ogg_content_123456";
 
-    decrypt_game(mz_dir.path()).expect("decrypt MZ game");
+    let enc_png = img.join("Actor1.RPGMVP");
+    let enc_ogg = audio.join("Theme.ogg_");
+    fs::write(&enc_png, encrypt_bytes(png_plain, &key)).unwrap();
+    fs::write(&enc_ogg, encrypt_bytes(ogg_plain, &key)).unwrap();
+
+    decrypt_game(temp.path()).expect("decrypt MV game");
 
     assert!(!enc_png.exists());
     assert!(!enc_ogg.exists());
-    assert_eq!(fs::read(img_dir.join("Actor1.png")).unwrap(), plain_png);
-    assert_eq!(fs::read(audio_dir.join("Theme.ogg")).unwrap(), plain_ogg);
+    assert_eq!(fs::read(img.join("Actor1.png")).unwrap(), png_plain);
+    assert_eq!(fs::read(audio.join("Theme.ogg")).unwrap(), ogg_plain);
 
-    let updated_sys = fs::read_to_string(data_dir.join("System.json")).unwrap();
+    let updated_sys = fs::read_to_string(data.join("System.json")).unwrap();
     assert!(updated_sys.contains("\"hasEncryptedAudio\":false"));
     assert!(updated_sys.contains("\"hasEncryptedImages\":false"));
 }
 
 #[test]
 fn decrypt_game_rejects_duplicate_destinations() {
-    let key: EncryptionKey = SAMPLE_KEY_HEX.parse().unwrap();
-    let dir = TempDir::new("dup");
-    let www_data = dir.path().join("www").join("data");
-    let www_img = dir.path().join("www").join("img");
-    fs::create_dir_all(&www_data).unwrap();
-    fs::create_dir_all(&www_img).unwrap();
+    let temp = TempDir::new("dup-dest");
+    let data = temp.path().join("data");
+    let img = temp.path().join("img");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&img).unwrap();
 
     fs::write(
-        www_data.join("System.json"),
-        format!("{{\"encryptionKey\": \"{SAMPLE_KEY_HEX}\"}}"),
+        data.join("System.json"),
+        format!("{{\"encryptionKey\":\"{SAMPLE_KEY_HEX}\"}}"),
     )
     .unwrap();
 
-    // Both .rpgmvp and .png_ map to Title.png
-    fs::write(www_img.join("Title.rpgmvp"), encrypt_payload(b"a", &key)).unwrap();
-    fs::write(www_img.join("Title.png_"), encrypt_payload(b"b", &key)).unwrap();
+    let key: EncryptionKey = SAMPLE_KEY_HEX.parse().unwrap();
+    let file_a = img.join("Hero.rpgmvp");
+    let file_b = img.join("Hero.png_");
+    fs::write(&file_a, encrypt_bytes(b"a", &key)).unwrap();
+    fs::write(&file_b, encrypt_bytes(b"b", &key)).unwrap();
 
-    let err = decrypt_game(dir.path()).expect_err("should detect duplicate destination");
+    let err = decrypt_game(temp.path()).unwrap_err();
     assert!(matches!(err, DecryptGameError::DuplicateDestination { .. }));
+    assert!(file_a.exists());
+    assert!(file_b.exists());
 }
