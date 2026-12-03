@@ -27,7 +27,6 @@ decvz <www>
 
 ## Caveat
 
-  * RPGMaker Icons sometimes didn't properly decrypted.
   * Always create backup before decrypting.
 
 ## License
