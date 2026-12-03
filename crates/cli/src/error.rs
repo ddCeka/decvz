@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::fmt;
 
 use libdecvz::{
     DecryptGameError, InvalidEncryptedBytesError, ParseEncryptionKeyError, ParseSystemJsonError,
@@ -88,7 +88,10 @@ fn write_parse_system_json(f: &mut fmt::Formatter<'_>, err: &ParseSystemJsonErro
         ParseSystemJsonError::EncryptionKeyIsNotAString => {
             write!(f, "encryptionKey is not a string")
         }
-        ParseSystemJsonError::InvalidEncryptionKey { encryption_key, source } => {
+        ParseSystemJsonError::InvalidEncryptionKey {
+            encryption_key,
+            source,
+        } => {
             write!(f, "encryptionKey is invalid ({encryption_key}): ")?;
             write_parse_key(f, source)
         }
@@ -117,13 +120,30 @@ fn write_invalid_encrypted(
     }
 }
 
-#[allow(dead_code)]
-pub fn write_error_chain(f: &mut fmt::Formatter<'_>, err: &dyn Error) -> fmt::Result {
-    write!(f, "{err}")?;
-    let mut current = err.source();
-    while let Some(cause) = current {
-        write!(f, ": {cause}")?;
-        current = cause.source();
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn format_path_and_nested_errors() {
+        let missing = DecryptGameError::PathNotExists(PathBuf::from("/tmp/missing_game"));
+        assert_eq!(
+            DisplayError(&missing).to_string(),
+            "specified path does not exist: /tmp/missing_game"
+        );
+
+        let parse_err = "not_hex".parse::<libdecvz::EncryptionKey>().unwrap_err();
+        let sys_err = DecryptGameError::ParseSystemJson {
+            path: PathBuf::from("data/System.json"),
+            source: ParseSystemJsonError::InvalidEncryptionKey {
+                encryption_key: "not_hex".to_owned(),
+                source: parse_err,
+            },
+        };
+        let rendered = DisplayError(&sys_err).to_string();
+        assert!(rendered.contains("failed to parse System.json (data/System.json)"));
+        assert!(rendered.contains("invalid character 'n' at position 1"));
     }
-    Ok(())
 }
