@@ -77,10 +77,11 @@ fn decrypt_file(plan: &Plan, encryption_key: &EncryptionKey) -> Result<(), Decry
         source,
     })?;
 
-    let encrypted = Encrypted::new(bytes).map_err(|source| DecryptGameError::InvalidEncryptedFile {
-        path: plan.source.clone(),
-        source,
-    })?;
+    let encrypted =
+        Encrypted::new(bytes).map_err(|source| DecryptGameError::InvalidEncryptedFile {
+            path: plan.source.clone(),
+            source,
+        })?;
 
     let decrypted_view = encrypted.into_decrypted_view(encryption_key);
 
@@ -158,7 +159,9 @@ pub enum DecryptGameError {
     #[error("failed to scan directory: {0}")]
     ScanDirectory(#[from] walkdir::Error),
 
-    #[error("multiple encrypted files map to {destination:?}: {first_source:?} and {second_source:?}")]
+    #[error(
+        "multiple encrypted files map to {destination:?}: {first_source:?} and {second_source:?}"
+    )]
     DuplicateDestination {
         destination: PathBuf,
         first_source: PathBuf,

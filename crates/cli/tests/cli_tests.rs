@@ -122,7 +122,10 @@ fn display_error_formats_human_readable_messages() {
 fn cli_binary_help_version_and_decrypt_end_to_end() {
     let bin = env!("CARGO_BIN_EXE_decvz");
 
-    let help_out = Command::new(bin).arg("--help").output().expect("run --help");
+    let help_out = Command::new(bin)
+        .arg("--help")
+        .output()
+        .expect("run --help");
     assert!(help_out.status.success());
     let stdout = String::from_utf8_lossy(&help_out.stdout);
     assert!(stdout.contains("Usage: decvz [OPTIONS] <game_dir>"));

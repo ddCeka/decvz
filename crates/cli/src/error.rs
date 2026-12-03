@@ -19,7 +19,11 @@ impl fmt::Display for DisplayError<'_> {
                 write!(f, "System.json was not found")
             }
             DecryptGameError::ReadSystemJson { path, source } => {
-                write!(f, "failed to read System.json ({}): {source}", path.display())
+                write!(
+                    f,
+                    "failed to read System.json ({}): {source}",
+                    path.display()
+                )
             }
             DecryptGameError::ParseSystemJson { path, source } => {
                 write!(f, "failed to parse System.json ({}): ", path.display())?;
@@ -41,17 +45,29 @@ impl fmt::Display for DisplayError<'_> {
                 second_source.display()
             ),
             DecryptGameError::ReadEncryptedFile { path, source } => {
-                write!(f, "failed to read encrypted file ({}): {source}", path.display())
+                write!(
+                    f,
+                    "failed to read encrypted file ({}): {source}",
+                    path.display()
+                )
             }
             DecryptGameError::InvalidEncryptedFile { path, source } => {
                 write!(f, "failed to decrypt file ({}): ", path.display())?;
                 write_invalid_encrypted(f, source)
             }
             DecryptGameError::WriteDecryptedFile { path, source } => {
-                write!(f, "failed to write decrypted file ({}): {source}", path.display())
+                write!(
+                    f,
+                    "failed to write decrypted file ({}): {source}",
+                    path.display()
+                )
             }
             DecryptGameError::RemoveEncryptedFile { path, source } => {
-                write!(f, "failed to remove encrypted file ({}): {source}", path.display())
+                write!(
+                    f,
+                    "failed to remove encrypted file ({}): {source}",
+                    path.display()
+                )
             }
             DecryptGameError::MarkSystemJsonAsUnencrypted { path, source } => {
                 write!(
@@ -72,10 +88,7 @@ fn write_parse_system_json(f: &mut fmt::Formatter<'_>, err: &ParseSystemJsonErro
         ParseSystemJsonError::EncryptionKeyIsNotAString => {
             write!(f, "encryptionKey is not a string")
         }
-        ParseSystemJsonError::InvalidEncryptionKey {
-            encryption_key,
-            source,
-        } => {
+        ParseSystemJsonError::InvalidEncryptionKey { encryption_key, source } => {
             write!(f, "encryptionKey is invalid ({encryption_key}): ")?;
             write_parse_key(f, source)
         }
@@ -98,7 +111,9 @@ fn write_invalid_encrypted(
     err: &InvalidEncryptedBytesError,
 ) -> fmt::Result {
     match err {
-        InvalidEncryptedBytesError::InvalidEncryptionHeader => write!(f, "invalid encryption header"),
+        InvalidEncryptedBytesError::InvalidEncryptionHeader => {
+            write!(f, "invalid encryption header")
+        }
     }
 }
 

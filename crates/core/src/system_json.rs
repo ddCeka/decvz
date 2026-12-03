@@ -37,10 +37,7 @@ impl FromStr for SystemJson {
                     source,
                 })?;
 
-        Ok(Self {
-            encryption_key,
-            content,
-        })
+        Ok(Self { encryption_key, content })
     }
 }
 
@@ -53,8 +50,10 @@ impl fmt::Display for SystemJson {
 
 impl SystemJson {
     pub fn mark_as_unencrypted(&mut self) {
-        self.content.insert("hasEncryptedAudio".into(), Value::Bool(false));
-        self.content.insert("hasEncryptedImages".into(), Value::Bool(false));
+        self.content
+            .insert("hasEncryptedAudio".into(), Value::Bool(false));
+        self.content
+            .insert("hasEncryptedImages".into(), Value::Bool(false));
     }
 
     pub fn encryption_key(&self) -> &EncryptionKey {
@@ -67,14 +66,16 @@ impl SystemJson {
     pub(crate) fn load_from_game_dir(
         game_dir: &std::path::Path,
     ) -> Result<(std::path::PathBuf, Self), crate::game::DecryptGameError> {
-        use std::fs;
         use crate::game::DecryptGameError;
+        use std::fs;
 
         if !game_dir.exists() {
             return Err(DecryptGameError::PathNotExists(game_dir.to_path_buf()));
         }
         if !game_dir.is_dir() {
-            return Err(DecryptGameError::PathIsNotADirectory(game_dir.to_path_buf()));
+            return Err(DecryptGameError::PathIsNotADirectory(
+                game_dir.to_path_buf(),
+            ));
         }
 
         let mv_path = game_dir.join("www").join("data").join("System.json");
@@ -85,17 +86,12 @@ impl SystemJson {
             .find(|p| p.is_file())
             .ok_or(DecryptGameError::SystemJsonNotFound)?;
 
-        let content = fs::read_to_string(&path).map_err(|source| DecryptGameError::ReadSystemJson {
-            path: path.clone(),
-            source,
-        })?;
+        let content = fs::read_to_string(&path)
+            .map_err(|source| DecryptGameError::ReadSystemJson { path: path.clone(), source })?;
 
         let parsed = content
             .parse::<Self>()
-            .map_err(|source| DecryptGameError::ParseSystemJson {
-                path: path.clone(),
-                source,
-            })?;
+            .map_err(|source| DecryptGameError::ParseSystemJson { path: path.clone(), source })?;
 
         Ok((path, parsed))
     }
