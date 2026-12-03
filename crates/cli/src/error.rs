@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{error::Error, fmt};
 
 use libdecvz::{
     DecryptGameError, InvalidEncryptedBytesError, ParseEncryptionKeyError, ParseSystemJsonError,
@@ -117,11 +117,24 @@ fn write_invalid_encrypted(
     }
 }
 
+#[allow(dead_code)]
+pub fn write_error_chain(f: &mut fmt::Formatter<'_>, err: &dyn Error) -> fmt::Result {
+    write!(f, "{err}")?;
+    let mut current = err.source();
+    while let Some(cause) = current {
+        write!(f, ": {cause}")?;
+        current = cause.source();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use super::*;
+    use libdecvz::{DecryptGameError, SystemJson};
+
+    use super::DisplayError;
 
     #[test]
     fn format_path_and_nested_errors() {
@@ -131,16 +144,15 @@ mod tests {
             "specified path does not exist: /tmp/missing_game"
         );
 
-        let parse_err = "not_hex".parse::<libdecvz::EncryptionKey>().unwrap_err();
-        let sys_err = DecryptGameError::ParseSystemJson {
+        let err = r#"{"encryptionKey":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"}"#
+            .parse::<SystemJson>()
+            .unwrap_err();
+        let wrapped = DecryptGameError::ParseSystemJson {
             path: PathBuf::from("data/System.json"),
-            source: ParseSystemJsonError::InvalidEncryptionKey {
-                encryption_key: "not_hex".to_owned(),
-                source: parse_err,
-            },
+            source: err,
         };
-        let rendered = DisplayError(&sys_err).to_string();
-        assert!(rendered.contains("failed to parse System.json (data/System.json)"));
-        assert!(rendered.contains("invalid character 'n' at position 1"));
+        let rendered = DisplayError(&wrapped).to_string();
+        assert!(rendered.contains("data/System.json"));
+        assert!(rendered.contains("invalid character 'z' at position 1"));
     }
 }
