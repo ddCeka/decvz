@@ -88,10 +88,7 @@ fn write_parse_system_json(f: &mut fmt::Formatter<'_>, err: &ParseSystemJsonErro
         ParseSystemJsonError::EncryptionKeyIsNotAString => {
             write!(f, "encryptionKey is not a string")
         }
-        ParseSystemJsonError::InvalidEncryptionKey {
-            encryption_key,
-            source,
-        } => {
+        ParseSystemJsonError::InvalidEncryptionKey { encryption_key, source } => {
             write!(f, "encryptionKey is invalid ({encryption_key}): ")?;
             write_parse_key(f, source)
         }

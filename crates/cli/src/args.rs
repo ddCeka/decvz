@@ -33,9 +33,7 @@ impl Args {
             return Err(format!("unexpected argument: {}", extra.to_string_lossy()));
         }
 
-        Ok(Self::Decrypt {
-            game_dir: PathBuf::from(first),
-        })
+        Ok(Self::Decrypt { game_dir: PathBuf::from(first) })
     }
 
     pub fn print_help() {
