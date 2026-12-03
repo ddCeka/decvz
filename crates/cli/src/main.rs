@@ -10,8 +10,14 @@ fn main() {
         process::exit(1);
     });
 
-    if let Err(e) = decrypt_game(&args.game_dir) {
-        eprintln!("{}", e.as_display());
-        process::exit(1);
+    match args {
+        Args::Help => Args::print_help(),
+        Args::Version => println!("decvz {}", env!("CARGO_PKG_VERSION")),
+        Args::Decrypt { game_dir } => {
+            if let Err(e) = decrypt_game(&game_dir) {
+                eprintln!("{}", e.as_display());
+                process::exit(1);
+            }
+        }
     }
 }
