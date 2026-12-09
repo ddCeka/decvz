@@ -14,9 +14,9 @@ thiserror = "2.0.17"
 
 # filesystem
 rayon = { version = "1.10.0", optional = true }
-walkdir = { version = "2.5.0", optional = true }
+walkdir = { version = "3.0.0", optional = true }
 
 # system_json
-serde_json = { version = "1.0.140", optional = true, features = [
+serde_json = { version = "1.0", optional = true, features = [
   "preserve_order",
 ] }

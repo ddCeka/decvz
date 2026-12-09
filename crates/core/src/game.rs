@@ -8,7 +8,7 @@ use std::{
 
 use rayon::prelude::*;
 use thiserror::Error;
-use walkdir::{DirEntry, WalkDir};
+use walkdir::cursor::{Cursor, DirEntry};
 
 use crate::{
     crypto::{Encrypted, EncryptionKey, InvalidEncryptedBytesError},
@@ -20,11 +20,14 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub fn decrypt_game(game_dir: &Path) -> Result<(), DecryptGameError> {
     let (system_json_path, mut system_json) = SystemJson::load_from_game_dir(game_dir)?;
 
-    let entries = WalkDir::new(game_dir)
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let plans: Vec<Plan> = entries.into_iter().filter_map(Plan::from_entry).collect();
+    let mut plans = Vec::new();
+    let mut cursor = Cursor::new(game_dir);
+    while let Some(result) = cursor.next() {
+        let entry = result?;
+        if let Some(plan) = Plan::from_dir_entry(entry.dir_entry()) {
+            plans.push(plan);
+        }
+    }
 
     let mut destinations = HashMap::with_capacity(plans.len());
     for plan in &plans {
@@ -52,19 +55,21 @@ struct Plan {
 }
 
 impl Plan {
-    fn from_entry(entry: DirEntry) -> Option<Self> {
+    fn from_dir_entry(entry: &DirEntry) -> Option<Self> {
         if !entry.file_type().is_file() {
             return None;
         }
 
-        let source = entry.into_path();
-        let ext = source.extension()?.to_str()?.to_ascii_lowercase();
+        let path = entry.path();
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         let target_ext = match ext.as_str() {
             "rpgmvo" | "ogg_" => "ogg",
             "rpgmvm" | "m4a_" => "m4a",
             "rpgmvp" | "png_" => "png",
             _ => return None,
         };
+
+        let source = path.to_path_buf();
         let dest = source.with_extension(target_ext);
 
         Some(Self { source, dest })
